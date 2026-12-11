@@ -1,0 +1,1 @@
+"""SyntaxLand FastAPI application package."""

@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+:root {
+  --background: #050b1c;
+  --foreground: #edf6ff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top, rgba(14, 165, 233, 0.18), transparent 30%),
+    linear-gradient(180deg, #020814 0%, #050b1c 100%);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.scene-grid {
+  background-image:
+    linear-gradient(rgba(59, 130, 246, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59, 130, 246, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+  transform: perspective(1200px) rotateX(60deg) scale(1.4);
+  transform-origin: center bottom;
+  opacity: 0.6;
+}
+
+.citadel-gate {
+  position: absolute;
+  right: 18%;
+  bottom: 16%;
+  width: 180px;
+  height: 220px;
+  border: 8px solid rgba(148, 163, 184, 0.7);
+  border-bottom: none;
+  background: rgba(51, 65, 85, 0.25);
+  box-shadow: inset 0 0 40px rgba(96, 165, 250, 0.08), 0 0 30px rgba(45, 212, 191, 0.12);
+  overflow: hidden;
+  transition: transform 0.7s ease, opacity 0.7s ease, border-color 0.7s ease;
+}
+
+.citadel-gate::before,
+.citadel-gate::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  width: 22px;
+  height: 180px;
+  background: rgba(148, 163, 184, 0.8);
+}
+
+.citadel-gate::before {
+  left: 18px;
+}
+
+.citadel-gate::after {
+  right: 18px;
+}
+
+.gate-arch {
+  position: absolute;
+  inset: 14px 24px 0;
+  border-radius: 22px 22px 0 0;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.2), rgba(45, 212, 191, 0.08));
+  border: 4px solid rgba(34, 211, 238, 0.14);
+}
+
+.citadel-gate.opened {
+  transform: translateY(20px) scaleY(0.84);
+  opacity: 0.8;
+  border-color: rgba(45, 212, 191, 0.8);
+  box-shadow: inset 0 0 40px rgba(45, 212, 191, 0.18), 0 0 40px rgba(45, 212, 191, 0.3);
+}
+
+.workstation-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 270px;
+  height: 130px;
+  border-radius: 24px;
+  border: 2px solid rgba(34, 211, 238, 0.6);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(8, 47, 73, 0.9));
+  box-shadow: 0 20px 40px rgba(8, 145, 178, 0.25);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.workstation-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 24px 44px rgba(8, 145, 178, 0.32);
+}
+
+.hero-mini-card,
+.zyfo-mini-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 20px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(6px);
+}
+
+.hero-mini-card img,
+.zyfo-mini-card img {
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.hero-mini-card span,
+.zyfo-mini-card span {
+  font-size: 0.72rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: rgba(224, 242, 254, 0.9);
+}
