@@ -1,7 +1,7 @@
 "use client";
 
 import Editor from "@monaco-editor/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   avatarAssets,
   avatarOrder,
@@ -20,9 +20,38 @@ type ProgressState = {
   lastDialogue: string;
 };
 
+type LearnerProfile = {
+  learner_id: string;
+  display_name: string;
+  avatar: AvatarName;
+  zyfo_personality: PersonalityName;
+  account_status: "guest" | "registered" | "legacy_unlinked";
+  created_at: string;
+  updated_at: string;
+};
+
+type LearnerIdentityResponse = {
+  identity_type: "guest" | "registered";
+  profile: LearnerProfile;
+};
+
+type ProfileUpdate = {
+  display_name?: string;
+  avatar?: AvatarName;
+  zyfo_personality?: PersonalityName;
+};
+
+type LearnerBootstrap = {
+  profile: LearnerProfile;
+  accountStatus: "guest" | "registered";
+  notice: string;
+};
+
 const defaultCode = 'print("Hello, World!")';
 
-function readStoredProgress(): Partial<ProgressState> {
+function readStoredProgress(): Partial<
+  Pick<ProgressState, "missionComplete" | "xp" | "lastDialogue">
+> {
   if (typeof window === "undefined") {
     return {};
   }
@@ -33,21 +62,31 @@ function readStoredProgress(): Partial<ProgressState> {
       return {};
     }
 
-    return JSON.parse(stored) as Partial<ProgressState>;
+    const parsed: unknown = JSON.parse(stored);
+    if (!parsed || typeof parsed !== "object") return {};
+    const legacy = parsed as Record<string, unknown>;
+    return {
+      ...(typeof legacy.missionComplete === "boolean"
+        ? { missionComplete: legacy.missionComplete }
+        : {}),
+      ...(typeof legacy.xp === "number" && Number.isFinite(legacy.xp)
+        ? { xp: legacy.xp }
+        : {}),
+      ...(typeof legacy.lastDialogue === "string"
+        ? { lastDialogue: legacy.lastDialogue }
+        : {}),
+    };
   } catch {
-    window.localStorage.removeItem("syntaxland-progress");
     return {};
   }
 }
 
 export default function Home() {
   const storedProgress = useMemo(() => readStoredProgress(), []);
-  const [playerName, setPlayerName] = useState(storedProgress.playerName ?? "Nova");
-  const [selectedAvatar, setSelectedAvatar] = useState<AvatarName>(
-    storedProgress.avatar && avatarOrder.includes(storedProgress.avatar) ? storedProgress.avatar : "Maya",
-  );
+  const [playerName, setPlayerName] = useState("Nova");
+  const [selectedAvatar, setSelectedAvatar] = useState<AvatarName>("Maya");
   const [selectedPersonality, setSelectedPersonality] = useState<PersonalityName>(
-    storedProgress.personality ?? "The Hype Friend",
+    "The Hype Friend",
   );
   const [screen, setScreen] = useState<"setup" | "workspace">("setup");
   const [workstationOpen, setWorkstationOpen] = useState(false);
@@ -59,6 +98,12 @@ export default function Home() {
   const [xp, setXp] = useState(storedProgress.xp ?? 0);
   const [zyfoMood, setZyfoMood] = useState("happy");
   const [dialogue, setDialogue] = useState(storedProgress.lastDialogue ?? "Zyfo is ready to cheer you on.");
+  const [profileReady, setProfileReady] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [identityNotice, setIdentityNotice] = useState("");
+  const [accountStatus, setAccountStatus] = useState<"guest" | "registered">("guest");
+  const bootstrapPromise = useRef<Promise<LearnerBootstrap> | null>(null);
 
   const activePersonality = useMemo(
     () =>
@@ -68,6 +113,99 @@ export default function Home() {
   );
 
   useEffect(() => {
+    let active = true;
+
+    if (!bootstrapPromise.current) {
+      bootstrapPromise.current = (async () => {
+        let notice = "";
+        const linkResponse = await fetch("/api/backend/v1/identity/link", {
+          method: "POST",
+          cache: "no-store",
+        });
+
+        if (linkResponse.status === 409) {
+          notice = "This account is already linked to a different learner. No profiles were merged.";
+        }
+        if (linkResponse.status === 401) {
+          const linkError = (await linkResponse.clone().json().catch(() => null)) as
+            | { detail?: { code?: string } }
+            | null;
+          if (linkError?.detail?.code === "auth_session_unavailable") {
+            throw new Error("Registered session needs renewal.");
+          }
+          if (linkError?.detail?.code === "guest_session_invalid") {
+            notice = "Your previous guest session expired and could not be linked.";
+          }
+        }
+
+        if (linkResponse.ok) {
+          const linked = (await linkResponse.json()) as { profile: LearnerProfile };
+          return {
+            profile: linked.profile,
+            accountStatus: "registered",
+            notice,
+          };
+        }
+
+        const identityResponse = await fetch("/api/backend/v1/identity", {
+          cache: "no-store",
+        });
+
+        if (identityResponse.status === 401) {
+          const identityError = (await identityResponse.clone().json().catch(() => null)) as
+            | { detail?: { code?: string } }
+            | null;
+          if (identityError?.detail?.code === "guest_session_invalid") {
+            notice = "Your previous guest session expired. A new guest profile will be created.";
+          }
+          const guestResponse = await fetch("/api/backend/v1/identity/guest", {
+            method: "POST",
+            cache: "no-store",
+          });
+          if (!guestResponse.ok) {
+            throw new Error("Could not establish a learner session.");
+          }
+          const guest = (await guestResponse.json()) as LearnerIdentityResponse;
+          return {
+            profile: guest.profile,
+            accountStatus: "guest",
+            notice,
+          };
+        }
+
+        if (!identityResponse.ok) {
+          throw new Error("Could not load the learner profile.");
+        }
+        const identity = (await identityResponse.json()) as LearnerIdentityResponse;
+        return {
+          profile: identity.profile,
+          accountStatus: identity.identity_type,
+          notice,
+        };
+      })();
+    }
+
+    void bootstrapPromise.current
+      .then(({ profile, accountStatus: resolvedAccountStatus, notice }) => {
+        if (!active) return;
+        setPlayerName(profile.display_name);
+        setSelectedAvatar(profile.avatar);
+        setSelectedPersonality(profile.zyfo_personality);
+        setAccountStatus(resolvedAccountStatus);
+        setIdentityNotice(notice);
+        setProfileReady(true);
+      })
+      .catch(() => {
+        if (active) setProfileError("Learner profile service is unavailable. Try refreshing.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!profileReady) return;
     const payload: ProgressState = {
       playerName,
       avatar: selectedAvatar,
@@ -78,7 +216,39 @@ export default function Home() {
     };
 
     window.localStorage.setItem("syntaxland-progress", JSON.stringify(payload));
-  }, [playerName, selectedAvatar, selectedPersonality, missionComplete, xp, dialogue]);
+  }, [
+    profileReady,
+    playerName,
+    selectedAvatar,
+    selectedPersonality,
+    missionComplete,
+    xp,
+    dialogue,
+  ]);
+
+  const saveProfile = async (updates: ProfileUpdate) => {
+    setProfileSaving(true);
+    setProfileError("");
+    try {
+      const response = await fetch("/api/backend/v1/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      if (!response.ok) {
+        throw new Error("Profile could not be saved.");
+      }
+      const profile = (await response.json()) as LearnerProfile;
+      setPlayerName(profile.display_name);
+      setSelectedAvatar(profile.avatar);
+      setSelectedPersonality(profile.zyfo_personality);
+      setAccountStatus(profile.account_status === "registered" ? "registered" : "guest");
+    } catch {
+      setProfileError("Profile could not be saved. Check your connection and try again.");
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const handleRunCode = async () => {
     setStatus("running");
@@ -159,9 +329,26 @@ export default function Home() {
         <section className="mx-auto flex min-h-screen max-w-7xl flex-col justify-center px-6 py-10">
           <div className="mb-8 flex items-center justify-between gap-4 rounded-full border border-sky-500/30 bg-sky-950/40 px-5 py-3 text-sm text-sky-100 shadow-[0_0_0_1px_rgba(59,130,246,0.2)] backdrop-blur">
             <span className="font-semibold tracking-[0.2em] text-cyan-300">SYNTAXLAND</span>
-            <span className="rounded-full bg-emerald-500/20 px-3 py-1 text-emerald-200">
-              Season 1 • The Realm of Readable Code
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="rounded-full bg-emerald-500/20 px-3 py-1 text-emerald-200">
+                Season 1 • The Realm of Readable Code
+              </span>
+              {accountStatus === "registered" ? (
+                <a
+                  href="/auth/logout"
+                  className="rounded-full border border-slate-600 bg-slate-800 px-3 py-1.5 text-slate-100 hover:border-slate-400"
+                >
+                  Sign out
+                </a>
+              ) : (
+                <a
+                  href="/auth/login"
+                  className="rounded-full border border-cyan-500/50 bg-cyan-500/10 px-3 py-1.5 text-cyan-100 hover:border-cyan-300"
+                >
+                  Sign in and save account
+                </a>
+              )}
+            </div>
           </div>
 
           <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr]">
@@ -181,7 +368,11 @@ export default function Home() {
                   <span className="mb-2 block text-sm font-medium text-slate-200">Custom player name</span>
                   <input
                     value={playerName}
-                    onChange={(event) => setPlayerName(event.target.value || "Nova")}
+                    onChange={(event) => setPlayerName(event.target.value)}
+                    onBlur={() => {
+                      if (profileReady) void saveProfile({ display_name: playerName });
+                    }}
+                    disabled={!profileReady || profileSaving}
                     className="w-full rounded-2xl border border-slate-700 bg-slate-900/80 px-4 py-3 text-lg text-white outline-none transition focus:border-cyan-400"
                     placeholder="Nova"
                   />
@@ -196,7 +387,8 @@ export default function Home() {
                         <button
                           key={avatar}
                           type="button"
-                          onClick={() => setSelectedAvatar(avatar)}
+                          onClick={() => void saveProfile({ avatar })}
+                          disabled={!profileReady || profileSaving}
                           className={`rounded-2xl border p-2 text-left transition ${
                             selected
                               ? "border-cyan-400 bg-cyan-500/10 shadow-[0_0_0_1px_rgba(34,211,238,0.5)]"
@@ -224,7 +416,8 @@ export default function Home() {
                         <button
                           key={personality.id}
                           type="button"
-                          onClick={() => setSelectedPersonality(personality.id)}
+                          onClick={() => void saveProfile({ zyfo_personality: personality.id })}
+                          disabled={!profileReady || profileSaving}
                           className={`rounded-2xl border p-3 text-left transition ${
                             selected
                               ? "border-fuchsia-400 bg-fuchsia-500/10 shadow-[0_0_0_1px_rgba(232,121,249,0.5)]"
@@ -275,10 +468,21 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setScreen("workspace")}
+                disabled={!profileReady}
                 className="mt-8 w-full rounded-2xl bg-gradient-to-r from-cyan-500 to-fuchsia-500 px-5 py-4 text-lg font-bold text-slate-950 shadow-lg shadow-cyan-900/30 transition hover:brightness-110"
               >
                 Enter the 3D Workspace
               </button>
+              {profileError && (
+                <p role="alert" className="mt-3 text-sm text-rose-300">
+                  {profileError}
+                </p>
+              )}
+              {identityNotice && (
+                <p role="status" className="mt-3 text-sm text-amber-200">
+                  {identityNotice}
+                </p>
+              )}
             </aside>
           </div>
         </section>

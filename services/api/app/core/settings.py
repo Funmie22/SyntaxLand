@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     app_name: str = "SyntaxLand API"
     app_env: str = "development"
     log_level: str = "INFO"
+    auth0_issuer: str | None = None
+    auth0_audience: str | None = None
+    web_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    guest_session_ttl_days: int = Field(default=30, ge=1, le=365)
     database_url: str = Field(
         default="postgresql+asyncpg://syntaxland:syntaxland@localhost:5432/syntaxland",
     )
